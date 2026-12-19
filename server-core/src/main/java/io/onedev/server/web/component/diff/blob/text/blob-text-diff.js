@@ -608,7 +608,7 @@ onedev.server.blobTextDiff = {
 			}
 
 			if (loggedIn) {
-				$content.append(`<a class='comment'><svg class='icon mr-1'><use xlink:href='${onedev.server.icons}#comment'/></svg> ${onedev.server.blobTextDiff.translations["add-selection-comment"]}</a>`);
+				$content.append(`<a class='comment' aria-keyshortcuts='C'><svg class='icon mr-1'><use xlink:href='${onedev.server.icons}#comment'/></svg> ${onedev.server.blobTextDiff.translations["add-selection-comment"]} (C)</a>`);
 				$content.children("a.comment").click(function() {
 					if (onedev.server.blobTextDiff.confirmUnsavedChanges($container)) {
 						$container.data("callback")("addComment", markRange.leftSide, 
