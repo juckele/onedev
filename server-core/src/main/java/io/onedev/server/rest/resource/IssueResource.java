@@ -60,6 +60,7 @@ import io.onedev.server.model.support.issue.field.FieldUtils;
 import io.onedev.server.model.support.issue.transitionspec.ManualSpec;
 import io.onedev.server.rest.annotation.Api;
 import io.onedev.server.rest.annotation.EntityCreate;
+import io.onedev.server.rest.resource.support.EntityTouchesData;
 import io.onedev.server.rest.resource.support.RestConstants;
 import io.onedev.server.search.entity.issue.IssueQuery;
 import io.onedev.server.search.entity.issue.IssueQueryParseOption;
@@ -67,6 +68,7 @@ import io.onedev.server.security.SecurityUtils;
 import io.onedev.server.service.AuditService;
 import io.onedev.server.service.IssueChangeService;
 import io.onedev.server.service.IssueService;
+import io.onedev.server.service.IssueTouchService;
 import io.onedev.server.service.IterationService;
 import io.onedev.server.service.ProjectService;
 import io.onedev.server.service.SettingService;
@@ -103,6 +105,9 @@ public class IssueResource {
 	private final UrlService urlService;
 
 	private final SubscriptionService subscriptionService;
+
+	@Inject
+	private IssueTouchService touchService;
 
 	@Inject
 	public IssueResource(SettingService settingService, IssueService issueService,
@@ -331,6 +336,33 @@ public class IssueResource {
 		var issues = new ArrayList<Map<String, Object>>();
 		issues.add(ApiHelpUtils.getExampleMap(Issue.class, ValueInfo.Origin.READ_BODY));
 		return issues;
+	}
+
+	@Api(order=950, description="List accessible issue touches after a monotonic touch id cursor in a project. "
+			+ "Covers issue open, change, comment create/edit/delete, import/move/copy, and delete events. "
+			+ "Inaccessible or deleted issues are omitted from items while lastTouchId still advances past them")
+	@Path("/changes")
+	@GET
+	public EntityTouchesData queryChanges(
+			@QueryParam("projectId") @NotNull Long projectId,
+			@QueryParam("after") @Api(description="Return touches with id greater than this cursor. Defaults to 0", example="0") Long after,
+			@QueryParam("count") @Api(description="Maximum touches to scan. Defaults to 100", example="100") Integer count) {
+		var project = projectService.load(projectId);
+		var subject = SecurityUtils.getSubject();
+		if (!SecurityUtils.canAccessProject(subject, project))
+			throw new UnauthorizedException();
+		var afterValue = EntityTouchesData.normalizeAfter(after);
+		var countValue = EntityTouchesData.normalizeCount(subject, count);
+		var touches = touchService.queryTouchesAfter(projectId, afterValue, countValue);
+		var lastTouchId = afterValue;
+		var items = new ArrayList<EntityTouchesData.TouchItem>();
+		for (var touch : touches) {
+			lastTouchId = touch.getId();
+			var issue = issueService.get(touch.getIssueId());
+			if (issue != null && SecurityUtils.canAccessIssue(subject, issue))
+				items.add(new EntityTouchesData.TouchItem(touch.getId(), touch.getIssueId()));
+		}
+		return new EntityTouchesData(lastTouchId, items);
 	}
 
 	@Api(order=1000)

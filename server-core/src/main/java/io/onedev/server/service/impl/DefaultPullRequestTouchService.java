@@ -8,6 +8,7 @@ import java.util.List;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
+import io.onedev.server.persistence.dao.Order;
 import io.onedev.server.persistence.dao.Restrictions;
 
 import io.onedev.server.event.Listen;
@@ -71,6 +72,7 @@ public class DefaultPullRequestTouchService extends BaseEntityService<PullReques
 		EntityCriteria<PullRequestTouch> criteria = EntityCriteria.of(PullRequestTouch.class);
 		criteria.add(Restrictions.eq("project.id", projectId));
 		criteria.add(Restrictions.gt(AbstractEntity.PROP_ID, afterTouchId));
+		criteria.addOrder(Order.asc(AbstractEntity.PROP_ID));
 		return dao.query(criteria, 0, count);
 	}
 	
