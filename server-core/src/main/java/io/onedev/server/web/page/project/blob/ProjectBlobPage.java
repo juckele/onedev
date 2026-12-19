@@ -117,6 +117,7 @@ import io.onedev.server.web.component.modal.ModalPanel;
 import io.onedev.server.web.component.revision.RevisionPicker;
 import io.onedev.server.web.component.workspace.speclist.WorkspaceSpecListPanel;
 import io.onedev.server.web.page.project.ProjectPage;
+import io.onedev.server.web.page.project.blob.history.PathHistoryPanel;
 import io.onedev.server.web.page.project.blob.navigator.BlobNavigator;
 import io.onedev.server.web.page.project.blob.render.BlobRenderContext;
 import io.onedev.server.web.page.project.blob.render.BlobRenderer;
@@ -131,7 +132,6 @@ import io.onedev.server.web.page.project.blob.search.SearchMenuContributor;
 import io.onedev.server.web.page.project.blob.search.advanced.AdvancedSearchPanel;
 import io.onedev.server.web.page.project.blob.search.quick.QuickSearchPanel;
 import io.onedev.server.web.page.project.blob.search.result.SearchResultPanel;
-import io.onedev.server.web.page.project.commits.ProjectCommitsPage;
 import io.onedev.server.web.page.project.overview.ProjectOverviewPage;
 import io.onedev.server.web.resource.RawBlobResource;
 import io.onedev.server.web.resource.RawBlobResourceReference;
@@ -204,6 +204,10 @@ public class ProjectBlobPage extends ProjectPage implements BlobRenderContext,
 	private Component revisionIndexing;
 	
 	private WebMarkupContainer searchResult;
+
+	private WebMarkupContainer historyResult;
+
+	private boolean historyOpen;
 	
 	private AbstractPostAjaxBehavior ajaxBehavior;
 	
@@ -336,6 +340,9 @@ public class ProjectBlobPage extends ProjectPage implements BlobRenderContext,
 		
 		newSearchResult(null, queryHits);
 
+		add(historyResult = new WebMarkupContainer("historyResult"));
+		newHistoryResult(null);
+
 		add(ajaxBehavior = new AbstractPostAjaxBehavior() {
 			
 			@Override
@@ -369,6 +376,9 @@ public class ProjectBlobPage extends ProjectPage implements BlobRenderContext,
 						newBlobIdent.revision = resolvedRevision.name();
 						ProjectBlobPage.this.onSelect(target, newBlobIdent, null);
 					}
+					break;
+				case "toggleHistory":
+					toggleHistory(target);
 					break;
 				default:
 					throw new IllegalStateException("Unexpected action: " + action);
@@ -635,22 +645,20 @@ public class ProjectBlobPage extends ProjectPage implements BlobRenderContext,
 			
 		});
 		
-		String compareWith = resolvedRevision!=null?resolvedRevision.name():null;
-		String query;
-		if (state.blobIdent.path != null)
-			query = String.format("path(%s)", state.blobIdent.path);
-		else
-			query = null;
-		blobOperations.add(new ViewStateAwarePageLink<Void>("history", ProjectCommitsPage.class, 
-				ProjectCommitsPage.paramsOf(getProject(), query, compareWith)) {
-			
+		blobOperations.add(new AjaxLink<Void>("history") {
+
+			@Override
+			public void onClick(AjaxRequestTarget target) {
+				toggleHistory(target);
+			}
+
 			@Override
 			protected void onConfigure() {
 				super.onConfigure();
 
 				setVisible(state.mode == Mode.VIEW || state.mode == Mode.BLAME);
 			}
-			
+
 		});
 		
 		blobOperations.add(new DropdownLink("getCode") {
@@ -1186,9 +1194,54 @@ public class ProjectBlobPage extends ProjectPage implements BlobRenderContext,
 		return params;
 	}
 	
+	private void toggleHistory(AjaxRequestTarget target) {
+		if (state.mode != Mode.VIEW && state.mode != Mode.BLAME)
+			return;
+		historyOpen = !historyOpen;
+		if (historyOpen)
+			newSearchResult(target, null);
+		newHistoryResult(target);
+		resizeWindow(target);
+	}
+
+	private void newHistoryResult(@Nullable AjaxRequestTarget target) {
+		Component content;
+		if (historyOpen && resolvedRevision != null) {
+			content = new PathHistoryPanel("content", getProject().getId(), resolvedRevision.name(),
+					state.blobIdent.path, state.blobIdent.isTree()) {
+
+				@Override
+				protected void onClose(AjaxRequestTarget target) {
+					historyOpen = false;
+					newHistoryResult(target);
+					resizeWindow(target);
+				}
+
+			};
+			if (target != null)
+				target.appendJavaScript("$('.project-blob>.history-result').css('display', 'flex');");
+		} else {
+			content = new WebMarkupContainer("content").setOutputMarkupId(true);
+			if (target != null)
+				target.appendJavaScript("$('.project-blob>.history-result').hide();");
+			else
+				historyResult.add(AttributeAppender.replace("style", "display: none;"));
+		}
+		if (target != null) {
+			historyResult.replace(content);
+			target.add(content);
+		} else {
+			historyResult.add(content);
+		}
+	}
+
 	private void newSearchResult(@Nullable AjaxRequestTarget target, @Nullable List<QueryHit> hits) {
 		Component content;
 		if (hits != null) {
+			if (historyOpen) {
+				historyOpen = false;
+				newHistoryResult(target);
+			}
 			content = new SearchResultPanel("content", this, hits) {
 				
 				@Override
@@ -1228,12 +1281,16 @@ public class ProjectBlobPage extends ProjectPage implements BlobRenderContext,
 			state = popState;
 			newSearchResult(target, null);
 			onResolvedRevisionChange(target);
+			if (historyOpen)
+				newHistoryResult(target);
 		} else {
 			state = popState;
 			newBlobNavigator(target);
 			newBlobOperations(target);
 			newBuildSupportNote(target);
 			newBlobContent(target);
+			if (historyOpen)
+				newHistoryResult(target);
 		}
 	}
 	
@@ -1303,6 +1360,8 @@ public class ProjectBlobPage extends ProjectPage implements BlobRenderContext,
 			state.requestId = null;
 			newSearchResult(target, null);
 			onResolvedRevisionChange(target);
+			if (historyOpen)
+				newHistoryResult(target);
 			newWorkspacesLink(target);
 			resizeWindow(target);
 		} else if (!Objects.equal(state.blobIdent.path, blobIdent.path)) {
@@ -1313,6 +1372,8 @@ public class ProjectBlobPage extends ProjectPage implements BlobRenderContext,
 			newBlobOperations(target);
 			newBuildSupportNote(target);
 			newBlobContent(target);
+			if (historyOpen)
+				newHistoryResult(target);
 			resizeWindow(target);
 		} else if (state.position != null) {
 			if (get(BLOB_CONTENT_ID) instanceof Positionable) {
