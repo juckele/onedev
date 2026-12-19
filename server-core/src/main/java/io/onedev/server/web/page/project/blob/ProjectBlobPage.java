@@ -1208,7 +1208,7 @@ public class ProjectBlobPage extends ProjectPage implements BlobRenderContext,
 		Component content;
 		if (historyOpen && resolvedRevision != null) {
 			content = new PathHistoryPanel("content", getProject().getId(), resolvedRevision.name(),
-					state.blobIdent.path, state.blobIdent.isTree()) {
+					state.blobIdent.revision, state.blobIdent.path, state.blobIdent.isTree()) {
 
 				@Override
 				protected void onClose(AjaxRequestTarget target) {

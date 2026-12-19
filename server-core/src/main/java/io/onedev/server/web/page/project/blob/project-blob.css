@@ -79,6 +79,9 @@
 .dark-mode .path-history>.head {
 	border-bottom-color: var(--dark-mode-lighter-dark);
 }
+.path-history .commit-agent {
+	color: var(--info);
+}
 .path-history .commit-date {
 	font-variant-numeric: tabular-nums;
 }
@@ -87,6 +90,17 @@
 }
 .dark-mode .path-history .commit-row:hover {
 	background: var(--dark-mode-light-dark);
+}
+.path-history .commit-row.current,
+.path-history .commit-row.current:hover {
+	background: #E8F2FE;
+}
+.dark-mode .path-history .commit-row.current,
+.dark-mode .path-history .commit-row.current:hover {
+	background: var(--gray-dark);
+}
+.path-history .commit-row.newer {
+	box-shadow: inset 3px 0 0 var(--warning);
 }
 .path-history .commit-subject a {
 	color: inherit;
@@ -100,6 +114,9 @@
 	table-layout: fixed;
 	width: 100%;
 }
+.path-history .history-table col.col-agent {
+	width: 140px;
+}
 .path-history .history-table col.col-author {
 	width: 140px;
 }
@@ -112,8 +129,14 @@
 .path-history .history-table col.col-hash {
 	width: 78px;
 }
+.path-history .history-table col.col-issues {
+	width: 100px;
+}
 .path-history .history-table col.col-subject {
 	width: auto;
+}
+.path-history .history-table col.col-transcript {
+	width: 38px;
 }
 .path-history .history-table td,
 .path-history .history-table th {

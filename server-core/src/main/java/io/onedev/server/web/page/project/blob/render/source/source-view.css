@@ -87,24 +87,41 @@
 }
 
 .CodeMirror-annotations {
-	width: 240px;
+	width: 478px;
 }
 .CodeMirror-annotation {
+	align-items: center;
+	column-gap: 6px;
+	display: grid;
 	font-family: Consolas, "Liberation Mono", Menlo, Courier, monospace;
-	text-overflow: ellipsis;
+	grid-template-columns: 60px 76px 104px 108px 72px 20px;
 	overflow: hidden;
-	white-space: nowrap;
 	padding: 0 4px;
+	white-space: nowrap;
+}
+.CodeMirror-annotation>span,
+.CodeMirror-annotation>a {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.CodeMirror-annotation .agent {
+	color: var(--info);
+}
+.CodeMirror-annotation .date {
+	font-variant-numeric: tabular-nums;
+}
+.CodeMirror-annotation .transcript {
+	text-align: center;
+}
+.CodeMirror-annotation.same-line {
+	display: block;
 }
 .source-view .CodeMirror .CodeMirror-cursor {
 	border-left: none;
 }
-.CodeMirror-annotation .hash, .CodeMirror-annotation .date {
-	margin-right: 8px;
-}
 .CodeMirror-annotation .same-as-above {
-	margin-left: 100px;
 	color: var(--gray);
+	margin-left: 16px;
 }
 .CodeMirror-activeline .CodeMirror-annotation {
 	background: #E8F2FE;	

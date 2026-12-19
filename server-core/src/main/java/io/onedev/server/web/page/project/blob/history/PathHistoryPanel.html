@@ -3,8 +3,10 @@
 		<div class="head d-flex align-items-center px-3 py-2 flex-shrink-0">
 			<h6 class="title mr-3 mb-0 text-nowrap"><wicket:t>History</wicket:t></h6>
 			<span wicket:id="pathLabel" class="text-muted font-size-sm text-truncate mr-3"></span>
-			<span wicket:id="countLabel" class="badge badge-sm badge-light text-muted mr-3 flex-shrink-0"></span>
+			<span wicket:id="countLabel" class="badge badge-sm badge-light text-muted mr-2 flex-shrink-0"></span>
+			<span wicket:id="newerBadge" class="badge badge-sm badge-light-warning mr-3 flex-shrink-0"></span>
 			<div class="ml-auto d-flex align-items-center flex-shrink-0">
+				<a wicket:id="latestLink" class="font-size-sm mr-3 text-nowrap" t:data-tippy-content="View file at latest revision"><wicket:t>Latest</wicket:t></a>
 				<a wicket:id="fullHistory" class="font-size-sm mr-3 text-nowrap" t:data-tippy-content="Open full commit history page"><wicket:t>Full history</wicket:t></a>
 				<a wicket:id="close" class="text-muted text-hover-primary" t:data-tippy-content="Close (H)"><wicket:svg href="times" class="icon"></wicket:svg></a>
 			</div>
@@ -16,27 +18,40 @@
 			<table wicket:id="list" class="history-table mb-0">
 				<colgroup>
 					<col class="col-hash">
+					<col class="col-file">
 					<col class="col-date">
 					<col class="col-author">
-					<col class="col-file">
+					<col class="col-agent">
+					<col class="col-issues">
+					<col class="col-transcript">
 					<col class="col-subject">
 				</colgroup>
 				<thead>
 					<tr>
 						<th><wicket:t>Commit</wicket:t></th>
+						<th class="text-center" t:data-tippy-content="View file at commit"></th>
 						<th><wicket:t>Date</wicket:t></th>
 						<th><wicket:t>Author</wicket:t></th>
-						<th class="text-center" t:data-tippy-content="View file at commit"></th>
+						<th><wicket:t>Agent</wicket:t></th>
+						<th><wicket:t>Issues</wicket:t></th>
+						<th class="text-center" t:data-tippy-content="Transcript"><wicket:t>Tr.</wicket:t></th>
 						<th><wicket:t>Subject</wicket:t></th>
 					</tr>
 				</thead>
 				<tbody>
 					<tr wicket:id="commits" class="commit-row">
 						<td class="commit-hash text-monospace font-size-sm"><a wicket:id="hashLink"></a></td>
-						<td class="commit-date text-muted font-size-sm text-nowrap"><span wicket:id="date"></span></td>
-						<td class="commit-author text-muted font-size-sm text-truncate"><span wicket:id="author"></span></td>
 						<td class="commit-file text-center">
 							<a wicket:id="viewFile" class="text-muted text-hover-primary" t:data-tippy-content="View file at this commit"><wicket:svg href="file" class="icon icon-sm"></wicket:svg></a>
+						</td>
+						<td class="commit-date text-muted font-size-sm text-nowrap"><span wicket:id="date"></span></td>
+						<td class="commit-author text-muted font-size-sm text-truncate"><span wicket:id="author"></span></td>
+						<td class="commit-agent font-size-sm text-truncate"><span wicket:id="agent"></span></td>
+						<td class="commit-issues font-size-sm text-truncate">
+							<span wicket:id="issues"><a wicket:id="issueLink" class="issue-ref mr-1"></a><span wicket:id="issueText" class="issue-ref text-muted mr-1"></span></span>
+						</td>
+						<td class="commit-transcript text-center">
+							<a wicket:id="transcriptLink" target="_blank" rel="noopener noreferrer" class="text-muted text-hover-primary" t:data-tippy-content="Open transcript"><wicket:svg href="link" class="icon icon-sm"></wicket:svg></a>
 						</td>
 						<td class="commit-subject text-truncate"><a wicket:id="subjectLink"></a></td>
 					</tr>
