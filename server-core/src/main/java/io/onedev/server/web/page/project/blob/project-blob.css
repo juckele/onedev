@@ -45,14 +45,20 @@
 .project-blob>.blob-content {
 	overflow: auto;
 }
+.project-blob>.history-result,
 .project-blob>.search-result {
 	height: 200px;
 	border-top: 1px solid var(--light-gray);
 	top: 0 !important;
 }
+.project-blob>.history-result {
+	height: 220px;
+}
+.dark-mode .project-blob>.history-result,
 .dark-mode .project-blob>.search-result {
 	border-top-color: var(--dark-mode-lighter-dark);
 }
+.project-blob>.history-result>.ui-resizable-handle,
 .project-blob>.search-result>.ui-resizable-handle {
 	background: var(--light) url(/~icon/grip2.svg) no-repeat scroll center center;
 	background-size: 20px 20px;
@@ -61,9 +67,100 @@
     top: 0;
     position: relative;
 }
+.dark-mode .project-blob>.history-result>.ui-resizable-handle,
 .dark-mode .project-blob>.search-result>.ui-resizable-handle {
 	background: var(--dark-mode-light-dark) url(/~icon/dark-grip2.svg) no-repeat scroll center center;
 	background-size: 20px 20px;
+}
+
+.path-history>.head {
+	border-bottom: 1px solid var(--secondary);
+}
+.dark-mode .path-history>.head {
+	border-bottom-color: var(--dark-mode-lighter-dark);
+}
+.path-history .commit-agent {
+	color: var(--info);
+}
+.path-history .commit-date {
+	font-variant-numeric: tabular-nums;
+}
+.path-history .commit-row:hover {
+	background: var(--light);
+}
+.dark-mode .path-history .commit-row:hover {
+	background: var(--dark-mode-light-dark);
+}
+.path-history .commit-row.current,
+.path-history .commit-row.current:hover {
+	background: #E8F2FE;
+}
+.dark-mode .path-history .commit-row.current,
+.dark-mode .path-history .commit-row.current:hover {
+	background: var(--gray-dark);
+}
+.path-history .commit-row.newer {
+	box-shadow: inset 3px 0 0 var(--warning);
+}
+.path-history .commit-subject a {
+	color: inherit;
+}
+.path-history .commit-subject a:hover {
+	color: var(--primary);
+}
+.path-history .history-table {
+	border-collapse: collapse;
+	min-width: 900px;
+	table-layout: fixed;
+	width: 100%;
+}
+.path-history .history-table col.col-agent {
+	width: 140px;
+}
+.path-history .history-table col.col-author {
+	width: 140px;
+}
+.path-history .history-table col.col-date {
+	width: 96px;
+}
+.path-history .history-table col.col-file {
+	width: 34px;
+}
+.path-history .history-table col.col-hash {
+	width: 78px;
+}
+.path-history .history-table col.col-issues {
+	width: 100px;
+}
+.path-history .history-table col.col-subject {
+	width: auto;
+}
+.path-history .history-table col.col-transcript {
+	width: 38px;
+}
+.path-history .history-table td,
+.path-history .history-table th {
+	overflow: hidden;
+	padding: 4px 8px;
+	text-overflow: ellipsis;
+	vertical-align: middle;
+	white-space: nowrap;
+}
+.path-history .history-table thead th {
+	background: white;
+	border-bottom: 1px solid var(--light-gray);
+	color: var(--gray);
+	font-size: 11px;
+	font-weight: 600;
+	position: sticky;
+	text-transform: uppercase;
+	top: 0;
+	z-index: 1;
+}
+.dark-mode .path-history .history-table thead th {
+	background: var(--dark-mode-dark);
+	border-bottom-color: var(--dark-mode-lighter-dark);
+	color: var(--dark-mode-gray);
 }
 
 .floating.get-code {

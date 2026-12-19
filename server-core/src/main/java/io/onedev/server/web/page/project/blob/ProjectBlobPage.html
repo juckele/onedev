@@ -11,7 +11,7 @@
 				<a wicket:id="getCode" t:data-tippy-content="Code clone or download" class="mr-4 font-weight-boldest font-size-lg text-nowrap link-info"><wicket:svg href="download2" class="icon"/> <wicket:t>Clone</wicket:t></a>
 				<a wicket:id="add" t:data-tippy-content="Add files to current directory" class="mr-3 text-nowrap dropdown-toggle"><wicket:t>Add</wicket:t></a>
 				<a wicket:id="search" t:data-tippy-content="Search files, symbols and texts" class="mr-3 text-nowrap dropdown-toggle"><wicket:t>Search</wicket:t></a>
-				<a wicket:id="history" t:data-tippy-content="Commit history of current path" class="text-nowrap"><wicket:t>History</wicket:t></a>
+				<a wicket:id="history" t:data-tippy-content="Toggle commit history of current path (H)" aria-keyshortcuts="H" class="text-nowrap"><wicket:t>History</wicket:t></a>
 			</div>
 		</div>
 		<div wicket:id="revisionIndexing" class="p-3 revision-indexing text-warning flex-shrink-0">
@@ -25,6 +25,10 @@
 		<div wicket:id="blobContent" class="blob-content autofit flex-grow-1 d-flex flex-column"></div>
 		<div wicket:id="searchResult" class="search-result flex-shrink-0 flex-column overflow-hidden">
 			<div id="search-result-resize-handle" class="ui-resizable-handle ui-resizable-n flex-shrink-0"></div>
+			<div wicket:id="content" class="flex-grow-1 d-flex flex-column overflow-hidden"></div>
+		</div>
+		<div wicket:id="historyResult" class="history-result flex-shrink-0 flex-column overflow-hidden">
+			<div id="history-result-resize-handle" class="ui-resizable-handle ui-resizable-n flex-shrink-0"></div>
 			<div wicket:id="content" class="flex-grow-1 d-flex flex-column overflow-hidden"></div>
 		</div>
 	</div>

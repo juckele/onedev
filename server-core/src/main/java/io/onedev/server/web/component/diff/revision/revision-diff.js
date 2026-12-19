@@ -156,13 +156,22 @@ document.addEventListener("keydown", function(event) {
 		return;
 
 	const key = event.key.toUpperCase();
-	if (key !== "J" && key !== "K")
+	if (key !== "C" && key !== "J" && key !== "K")
 		return;
 
 	const target = event.target;
 	if (onedev.server.util.isEditable(target) || $(target).closest(".CodeMirror").length
 			|| $(".modal:visible").length)
 		return;
+
+	if (key === "C") {
+		const commentLink = document.querySelector(`.blob-text-diff>.selection-popover a.comment[aria-keyshortcuts="C"]`);
+		if (commentLink) {
+			event.preventDefault();
+			commentLink.click();
+		}
+		return;
+	}
 
 	const button = document.querySelector(`.revision-diff>.head button[aria-keyshortcuts="${key}"]:enabled`);
 	if (button) {

@@ -105,6 +105,7 @@ import io.onedev.server.service.BuildService;
 import io.onedev.server.service.CodeCommentReplyService;
 import io.onedev.server.service.CodeCommentService;
 import io.onedev.server.service.CodeCommentStatusChangeService;
+import io.onedev.server.service.IssueService;
 import io.onedev.server.service.SettingService;
 import io.onedev.server.util.DateUtils;
 import io.onedev.server.util.Similarities;
@@ -132,6 +133,7 @@ import io.onedev.server.web.component.svg.SpriteImage;
 import io.onedev.server.web.component.symboltooltip.SymbolContext;
 import io.onedev.server.web.component.symboltooltip.SymbolTooltipPanel;
 import io.onedev.server.web.page.layout.LayoutPage;
+import io.onedev.server.web.page.project.blob.history.CommitProvenance;
 import io.onedev.server.web.page.project.blob.render.BlobRenderContext;
 import io.onedev.server.web.page.project.blob.render.BlobRenderContext.Mode;
 import io.onedev.server.web.page.project.blob.render.BlobRenderer;
@@ -139,6 +141,7 @@ import io.onedev.server.web.page.project.blob.render.view.BlobViewPanel;
 import io.onedev.server.web.page.project.blob.render.view.Positionable;
 import io.onedev.server.web.page.project.blob.search.SearchMenuContributor;
 import io.onedev.server.web.page.project.commits.CommitDetailPage;
+import io.onedev.server.web.page.project.issues.detail.IssueDetailPage;
 import io.onedev.server.web.util.AnnotationInfo;
 import io.onedev.server.web.util.CodeCommentInfo;
 import io.onedev.server.web.util.WicketUtils;
@@ -177,6 +180,9 @@ public class SourceViewPanel extends BlobViewPanel implements Positionable, Sear
 
 	@Inject
 	private CodeCommentStatusChangeService codeCommentStatusChangeService;
+
+	@Inject
+	private IssueService issueService;
 
 	@Inject
 	private SettingService settingService;
@@ -927,19 +933,41 @@ public class SourceViewPanel extends BlobViewPanel implements Positionable, Sear
 		String jsonOfBlameInfos;
 		if (blamed) {
 			List<BlameInfo> blameInfos = new ArrayList<>();
+			Map<String, CommitProvenance> provenanceCache = new HashMap<>();
+			Project project = context.getProject();
 			
 			for (BlameBlock blame: gitService.blame(
-					context.getProject(), context.getCommit().copy(), context.getBlobIdent().path, null)) {
+					project, context.getCommit().copy(), context.getBlobIdent().path, null)) {
+				String hash = blame.getCommit().getHash();
+				CommitProvenance provenance = provenanceCache.computeIfAbsent(hash, h -> {
+					RevCommit revCommit = project.getRevCommit(h, false);
+					String fullMessage = revCommit != null ? revCommit.getFullMessage() : blame.getCommit().getSubject();
+					return CommitProvenance.parse(fullMessage, project.getKey());
+				});
+
 				BlameInfo blameInfo = new BlameInfo();
 				blameInfo.commitDate = DateUtils.formatDate(Date.from(blame.getCommit().getCommitter().getWhenAsInstant()));
-				blameInfo.authorName = HtmlEscape.escapeHtml5(blame.getCommit().getAuthor().getName());
-				blameInfo.hash = blame.getCommit().getHash();
-				blameInfo.abbreviatedHash = GitUtils.abbreviateSHA(blame.getCommit().getHash(), 7);
+				blameInfo.authorName = blame.getCommit().getAuthor().getName();
+				blameInfo.hash = hash;
+				blameInfo.abbreviatedHash = GitUtils.abbreviateSHA(hash, 7);
+				blameInfo.agent = provenance.getAgent();
+				blameInfo.agentSession = provenance.getAgentSession();
+				blameInfo.transcriptUrl = provenance.getTranscriptUrl();
+				blameInfo.issues = new ArrayList<>();
+				for (Long number : provenance.getIssueNumbers()) {
+					IssueLinkInfo issueLink = new IssueLinkInfo();
+					issueLink.label = "#" + number;
+					if (issueService.find(project, number) != null) {
+						issueLink.url = RequestCycle.get().urlFor(
+								IssueDetailPage.class, IssueDetailPage.paramsOf(project, number)).toString();
+					}
+					blameInfo.issues.add(issueLink);
+				}
 				CommitDetailPage.State state = new CommitDetailPage.State();
-				state.revision = blame.getCommit().getHash();
+				state.revision = hash;
 				if (context.getBlobIdent().path != null)
 					state.pathFilter = PatternSet.quoteIfNecessary(context.getBlobIdent().path);
-				PageParameters params = CommitDetailPage.paramsOf(context.getProject(), state);
+				PageParameters params = CommitDetailPage.paramsOf(project, state);
 				blameInfo.url = RequestCycle.get().urlFor(CommitDetailPage.class, params).toString();
 				blameInfo.ranges = blame.getRanges();
 				blameInfos.add(blameInfo);
@@ -1021,6 +1049,15 @@ public class SourceViewPanel extends BlobViewPanel implements Positionable, Sear
 	}
 
 	@SuppressWarnings("unused")
+	private static class IssueLinkInfo {
+
+		String label;
+
+		String url;
+
+	}
+
+	@SuppressWarnings("unused")
 	private static class BlameInfo {
 		
 		String abbreviatedHash;
@@ -1032,6 +1069,14 @@ public class SourceViewPanel extends BlobViewPanel implements Positionable, Sear
 		String authorName;
 		
 		String commitDate;
+
+		String agent;
+
+		String agentSession;
+
+		String transcriptUrl;
+
+		List<IssueLinkInfo> issues;
 		
 		List<LinearRange> ranges;
 	}

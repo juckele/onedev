@@ -727,11 +727,12 @@ onedev.server.sourceView = {
         			var range = blameInfo.ranges[j];
         			var $gutter = $(document.createElement("div"));
         			$gutter.addClass("CodeMirror-annotation");
-            		$("<a class='hash'>" + blameInfo.abbreviatedHash + "</a>")
-            				.appendTo($gutter)
+            		var $hashLink = $("<a class='hash'></a>")
+            				.text(blameInfo.abbreviatedHash)
             				.attr("href", blameInfo.url)
-                            .attr("onclick", "onedev.server.viewState.getFromViewAndSetToHistory();");
-            		var $hashLink = $gutter.children("a.hash");
+            				.attr("title", blameInfo.hash)
+                            .attr("onclick", "onedev.server.viewState.getFromViewAndSetToHistory();")
+                            .appendTo($gutter);
             		$hashLink.data("hash", blameInfo.hash);
             		$hashLink.data("line", range.from);
 
@@ -746,13 +747,56 @@ onedev.server.sourceView = {
     					return $tooltip;
     				}, alignment);
             		
-            		$gutter.append("<span class='date'>" + blameInfo.commitDate + "</span>");
-            		$gutter.append("<span class='author'>" + blameInfo.authorName + "</span>");
+            		$("<span class='date'></span>")
+            				.text(blameInfo.commitDate || "")
+            				.attr("title", blameInfo.commitDate || "")
+            				.appendTo($gutter);
+            		$("<span class='author'></span>")
+            				.text(blameInfo.authorName || "")
+            				.attr("title", blameInfo.authorName || "")
+            				.appendTo($gutter);
+            		var agentTitle = blameInfo.agent || "";
+            		if (blameInfo.agentSession) {
+            			agentTitle = agentTitle
+            					? agentTitle + " — session " + blameInfo.agentSession
+            					: "session " + blameInfo.agentSession;
+            		}
+            		$("<span class='agent'></span>")
+            				.text(blameInfo.agent || "")
+            				.attr("title", agentTitle)
+            				.appendTo($gutter);
+            		var $issues = $("<span class='issues'></span>").appendTo($gutter);
+            		if (blameInfo.issues && blameInfo.issues.length) {
+            			var labels = blameInfo.issues.map(function(issue) { return issue.label; }).join(", ");
+            			$issues.attr("title", labels);
+            			blameInfo.issues.forEach(function(issue, idx) {
+            				if (idx > 0)
+            					$issues.append(" ");
+            				if (issue.url) {
+            					$("<a class='issue-ref'></a>")
+            							.text(issue.label)
+            							.attr("href", issue.url)
+            							.appendTo($issues);
+            				} else {
+            					$("<span class='issue-ref text-muted'></span>")
+            							.text(issue.label)
+            							.appendTo($issues);
+            				}
+            			});
+            		}
+            		var $transcript = $("<span class='transcript'></span>").appendTo($gutter);
+            		if (blameInfo.transcriptUrl) {
+            			$("<a target='_blank' rel='noopener noreferrer'></a>")
+            					.text("T")
+            					.attr("href", blameInfo.transcriptUrl)
+            					.attr("title", "Open transcript")
+            					.appendTo($transcript);
+            		}
             		cm.setGutterMarker(range.from, "CodeMirror-annotations", $gutter[0]);
             		
             		for (var line = range.from+1; line<=range.to; line++) {
             			var $gutter = $(document.createElement("div"));
-            			$gutter.addClass("CodeMirror-annotation");
+            			$gutter.addClass("CodeMirror-annotation same-line");
             			$gutter.append("<span class='same-as-above'>...</span>");
                 		cm.setGutterMarker(line, "CodeMirror-annotations", $gutter[0]);
             		}
