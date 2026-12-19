@@ -71,3 +71,30 @@ or require immediate revocation within that session.
 Run `./dev.sh prod` from repository root to start dev server if you want to 
 do some tasks with the live instance. Make sure to stop it by running 
 `./dev.sh stop` after tasks are finished.
+
+## Deploying live `server-core` changes to a local Docker instance
+
+When testing or running live changes against the local `onedev` Docker container
+(image `onedev-local:latest`, build context `~/.config/onedev/`, data volume
+mounted at `/opt/onedev`, HTTP on port `6610`) instead of `./dev.sh prod`:
+
+1. Build the `server-core` jar (requires Maven and Java 21; pass `-o` once
+   dependencies are cached):
+   `mvn -Pce -pl server-core -am -DskipTests package`
+2. Copy `server-core/target/io.onedev.server-core-<version>.jar` into
+   `~/.config/onedev/`, rebuild the image so restarts keep it:
+   `docker build -t onedev-local:latest "$HOME/.config/onedev"`
+   and copy the same jar into the mounted volume (the running container loads
+   from `/opt/onedev/lib/`):
+   `docker cp "$HOME/.config/onedev/io.onedev.server-core-<version>.jar" onedev:/opt/onedev/lib/io.onedev.server-core-<version>.jar`
+3. Restart the container and wait until `http://127.0.0.1:6610/` returns HTTP
+   `200` or `302`:
+   `docker restart onedev`
+
+If your shell is not yet in the `docker` group session, wrap the `docker`
+commands with `sg docker -c '...'`. Verify `/opt/onedev/lib/` and `/app/lib/`
+carry the updated jar if you later recreate the container from
+`onedev-local:latest`.
+
+Do not commit hostnames, Tailscale addresses, or credentials into this file
+(the GitHub mirror is public).
