@@ -325,7 +325,14 @@ class Poller:
             resolved = bool(comment.get("resolved"))
             prev_status = self.comment_status.get(status_key)
             self.comment_status[status_key] = resolved
-            if emit and prev_status is not None and prev_status != resolved and owned:
+            last_activity = comment.get("lastActivity") or {}
+            if (
+                emit
+                and prev_status is not None
+                and prev_status != resolved
+                and owned
+                and not self._is_self(last_activity.get("userId"))
+            ):
                 events.append({
                     "kind": "code-comment-status",
                     "touchId": touch_id,
