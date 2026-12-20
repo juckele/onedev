@@ -14,6 +14,7 @@ import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaDelete;
 import jakarta.persistence.criteria.Root;
 
+import io.onedev.server.persistence.dao.Order;
 import io.onedev.server.persistence.dao.Restrictions;
 
 import com.google.common.collect.Lists;
@@ -93,6 +94,7 @@ public class DefaultIssueTouchService extends BaseEntityService<IssueTouch>
 		EntityCriteria<IssueTouch> criteria = EntityCriteria.of(IssueTouch.class);
 		criteria.add(Restrictions.eq("project.id", projectId));
 		criteria.add(Restrictions.gt(AbstractEntity.PROP_ID, afterTouchId));
+		criteria.addOrder(Order.asc(AbstractEntity.PROP_ID));
 		return dao.query(criteria, 0, count);
 	}
 	

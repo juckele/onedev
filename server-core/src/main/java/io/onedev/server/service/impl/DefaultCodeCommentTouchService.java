@@ -8,6 +8,7 @@ import java.util.List;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
+import io.onedev.server.persistence.dao.Order;
 import io.onedev.server.persistence.dao.Restrictions;
 
 import io.onedev.server.service.CodeCommentTouchService;
@@ -20,6 +21,7 @@ import io.onedev.server.event.project.codecomment.CodeCommentEdited;
 import io.onedev.server.event.project.codecomment.CodeCommentReplyCreated;
 import io.onedev.server.event.project.codecomment.CodeCommentReplyDeleted;
 import io.onedev.server.event.project.codecomment.CodeCommentReplyEdited;
+import io.onedev.server.event.project.codecomment.CodeCommentStatusChanged;
 import io.onedev.server.event.project.codecomment.CodeCommentTouched;
 import io.onedev.server.model.AbstractEntity;
 import io.onedev.server.model.CodeComment;
@@ -71,6 +73,7 @@ public class DefaultCodeCommentTouchService extends BaseEntityService<CodeCommen
 		EntityCriteria<CodeCommentTouch> criteria = EntityCriteria.of(CodeCommentTouch.class);
 		criteria.add(Restrictions.eq("project.id", projectId));
 		criteria.add(Restrictions.gt(AbstractEntity.PROP_ID, afterTouchId));
+		criteria.addOrder(Order.asc(AbstractEntity.PROP_ID));
 		return dao.query(criteria, 0, count);
 	}
 	
@@ -101,6 +104,12 @@ public class DefaultCodeCommentTouchService extends BaseEntityService<CodeCommen
 	@Transactional
 	@Listen
 	public void on(CodeCommentReplyDeleted event) {
+		touch(event.getProject(), event.getComment().getId(), false);
+	}
+
+	@Transactional
+	@Listen
+	public void on(CodeCommentStatusChanged event) {
 		touch(event.getProject(), event.getComment().getId(), false);
 	}
 

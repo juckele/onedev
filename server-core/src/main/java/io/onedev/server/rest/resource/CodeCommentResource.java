@@ -37,12 +37,14 @@ import io.onedev.server.git.service.GitService;
 import io.onedev.server.service.AuditService;
 import io.onedev.server.service.CodeCommentService;
 import io.onedev.server.service.CodeCommentStatusChangeService;
+import io.onedev.server.service.CodeCommentTouchService;
 import io.onedev.server.service.ProjectService;
 import io.onedev.server.service.PullRequestService;
 import io.onedev.server.model.support.CompareContext;
 import io.onedev.server.model.support.Mark;
 import io.onedev.server.rest.annotation.Api;
 import io.onedev.server.rest.annotation.EntityCreate;
+import io.onedev.server.rest.resource.support.EntityTouchesData;
 import io.onedev.server.rest.resource.support.RestConstants;
 import io.onedev.server.rest.resource.support.MarkData;
 import io.onedev.server.rest.resource.support.CompareContextData;
@@ -60,6 +62,9 @@ public class CodeCommentResource {
 
 	@Inject
 	private CodeCommentService commentService;
+
+	@Inject
+	private CodeCommentTouchService touchService;
 
 	@Inject
 	private AuditService auditService;
@@ -139,6 +144,28 @@ public class CodeCommentResource {
 			throw new NotAcceptableException("Count should not be greater than " + RestConstants.MAX_PAGE_SIZE);
 		var parsedQuery = CodeCommentQuery.parse(project, query, true);
 		return commentService.query(project, null, parsedQuery, offset, count);
+	}
+
+	@Api(order=185, description="List code comment touches after a monotonic touch id cursor in a project. "
+			+ "Covers comment create, edit, reply create/edit/delete, resolve/unresolve, and delete events")
+	@Path("/changes")
+	@GET
+	public EntityTouchesData queryChanges(
+			@QueryParam("projectId") @NotNull Long projectId,
+			@QueryParam("after") @Api(description="Return touches with id greater than this cursor. Defaults to 0", example="0") Long after,
+			@QueryParam("count") @Api(description="Maximum touches to scan. Defaults to 100", example="100") Integer count) {
+		var project = projectService.load(projectId);
+		var subject = SecurityUtils.getSubject();
+		if (!SecurityUtils.canReadCode(subject, project))
+			throw new UnauthorizedException();
+		var afterValue = EntityTouchesData.normalizeAfter(after);
+		var countValue = EntityTouchesData.normalizeCount(subject, count);
+		var touches = touchService.queryTouchesAfter(projectId, afterValue, countValue);
+		var lastTouchId = touches.isEmpty() ? afterValue : touches.get(touches.size() - 1).getId();
+		var items = touches.stream()
+				.map(it -> new EntityTouchesData.TouchItem(it.getId(), it.getCommentId()))
+				.toList();
+		return new EntityTouchesData(lastTouchId, items);
 	}
 
 	@Api(order=200, description="Create a code comment as the authenticated user")
