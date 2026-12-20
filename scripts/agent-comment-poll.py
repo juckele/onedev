@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Poll OneDev comment, pull request, and issue touch cursors for one agent session.
+"""Poll OneDev touch cursors and post review updates for an agent session.
 
 Uses only the Python standard library so Codex, Antigravity, and Claude Code can
-all invoke the same CLI directly. Routes events to a session by checking:
+all invoke the same CLI directly. Routes polled events to a session by checking:
   - explicit --commit, --pr, --branch, or --issue selectors
   - Agent-Session git commit trailers on commented commits and PR updates
   - optional @handle mentions via --mention
 By default skips comments/replies authored by the authenticated token user.
+
+Write subcommands (reply, resolve, unresolve, pr-reply, pr-description) handle
+OneDev's mixed JSON-object and raw-string REST request bodies so callers do not
+need to hand-craft curl commands.
 """
 
 from __future__ import annotations
@@ -38,28 +42,51 @@ class OneDevClient:
         self.token = token
         self.timeout = timeout
 
-    def get(self, path: str, params: dict[str, Any] | None = None, allow_404: bool = False) -> Any:
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        data: bytes | None = None,
+        content_type: str | None = None,
+        allow_404: bool = False,
+    ) -> Any:
         url = f"{self.base_url}/~api{path}"
         if params:
             query = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None}, doseq=True)
             if query:
                 url = f"{url}?{query}"
-        req = urllib.request.Request(
-            url,
-            headers={
-                "Authorization": f"Bearer {self.token}",
-                "Accept": "application/json",
-            },
-        )
+        headers = {
+            "Authorization": f"Bearer {self.token}",
+            "Accept": "application/json",
+        }
+        if content_type is not None:
+            headers["Content-Type"] = content_type
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 raw = resp.read().decode("utf-8")
-                return json.loads(raw) if raw else None
+                return json.loads(raw) if raw.strip() else None
         except urllib.error.HTTPError as err:
             if allow_404 and err.code == 404:
                 return None
             detail = err.read().decode("utf-8", errors="replace").strip()
-            raise OneDevError(f"GET {url} returned HTTP {err.code}: {detail}") from err
+            raise OneDevError(f"{method} {url} returned HTTP {err.code}: {detail}") from err
+
+    def get(self, path: str, params: dict[str, Any] | None = None, allow_404: bool = False) -> Any:
+        return self._request("GET", path, params=params, allow_404=allow_404)
+
+    def post_json(self, path: str, payload: Any) -> Any:
+        data = json.dumps(payload).encode("utf-8")
+        return self._request("POST", path, data=data, content_type="application/json")
+
+    def post_text(self, path: str, text: str | None = None) -> Any:
+        # OneDev's JAX-RS String endpoints consume @Consumes(application/json)
+        # via Jersey's StringMessageProvider, so send raw UTF-8 rather than a
+        # JSON-quoted string (which would store literal surrounding quotes).
+        data = text.encode("utf-8") if text is not None else None
+        return self._request("POST", path, data=data, content_type="application/json")
 
 
 def extract_agent_sessions(message: str) -> list[str]:
@@ -440,27 +467,117 @@ def load_token(args: argparse.Namespace) -> str:
     raise SystemExit("Provide --token, --token-file, ONEDEV_TOKEN, or ONEDEV_TOKEN_FILE")
 
 
+def reply_code_comment(client: OneDevClient, comment_id: int, content: str) -> dict[str, Any]:
+    reply_id = client.post_json("/code-comment-replies", {"commentId": comment_id, "content": content})
+    return {"commentId": comment_id, "replyId": reply_id}
+
+
+def set_code_comment_resolved(
+    client: OneDevClient, comment_id: int, resolved: bool, note: str | None = None
+) -> dict[str, Any]:
+    action = "resolve" if resolved else "unresolve"
+    client.post_text(f"/code-comments/{comment_id}/{action}", note)
+    return {"commentId": comment_id, "resolved": resolved}
+
+
+def reply_pull_request(client: OneDevClient, pr_id: int, content: str) -> dict[str, Any]:
+    me = client.get("/users/me")
+    if not me or "id" not in me:
+        raise OneDevError("GET /users/me did not return an authenticated user id")
+    comment_id = client.post_json(
+        "/pull-request-comments",
+        {"requestId": pr_id, "userId": int(me["id"]), "content": content},
+    )
+    return {"pullRequestId": pr_id, "commentId": comment_id}
+
+
+def update_pull_request_description(client: OneDevClient, pr_id: int, description: str) -> dict[str, Any]:
+    client.post_text(f"/pulls/{pr_id}/description", description)
+    return {"pullRequestId": pr_id, "updated": True}
+
+
+def read_body(args: argparse.Namespace, *, required: bool, allow_blank: bool = False) -> str | None:
+    if args.body_file is not None:
+        if args.body_file == "-":
+            text = sys.stdin.read()
+        else:
+            text = Path(args.body_file).expanduser().read_text(encoding="utf-8")
+    else:
+        text = args.body
+    if text is None:
+        if required:
+            raise SystemExit("Provide --body or --body-file")
+        return None
+    if not allow_blank and not text.strip():
+        raise SystemExit("Body must not be blank")
+    return text
+
+
+def _add_body_args(parser: argparse.ArgumentParser, *, required: bool, help_label: str) -> None:
+    group = parser.add_mutually_exclusive_group(required=required)
+    group.add_argument("--body", default=None, help=f"{help_label} text")
+    group.add_argument("--body-file", default=None, help=f"Read {help_label.lower()} from file, or '-' for stdin")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Poll OneDev touch cursors for an agent session.")
-    parser.add_argument("command", choices=("init", "poll", "wait"))
-    parser.add_argument("--url", default=os.environ.get("ONEDEV_URL", "http://127.0.0.1:6610"))
-    parser.add_argument("--token", default=None)
-    parser.add_argument("--token-file", default=None)
-    parser.add_argument("--project", default=os.environ.get("ONEDEV_PROJECT"), required=False)
-    parser.add_argument("--session", default=os.environ.get("ONEDEV_SESSION"), help="Match Agent-Session commit trailers")
-    parser.add_argument("--pr", type=int, action="append", default=[], help="Match pull request id (repeatable)")
-    parser.add_argument("--branch", action="append", default=[], help="Match pull request source branch (repeatable)")
-    parser.add_argument("--commit", action="append", default=[], help="Match commit hash or prefix (repeatable)")
-    parser.add_argument("--issue", type=int, action="append", default=[], help="Match issue id (repeatable)")
-    parser.add_argument("--mention", action="append", default=[], help="Also match @handle mentions (repeatable)")
-    parser.add_argument("--all", action="store_true", help="Emit comments from all items in the project")
-    parser.add_argument("--include-self", action="store_true", help="Do not filter out the token owner's own comments")
-    parser.add_argument("--kinds", default="code,pr,issue", help="Comma-separated subset of: code,pr,issue")
-    parser.add_argument("--state", type=Path, default=None, help="Path to cursor state JSON file")
-    parser.add_argument("--interval", type=float, default=2.0, help="Seconds between polls in wait mode")
-    parser.add_argument("--timeout", type=float, default=0.0, help="Max seconds to wait (0 = no timeout)")
-    parser.add_argument("--pretty", action="store_true", help="Pretty-print JSON array instead of JSONL")
+    auth_parent = argparse.ArgumentParser(add_help=False)
+    auth_parent.add_argument("--url", default=os.environ.get("ONEDEV_URL", "http://127.0.0.1:6610"))
+    auth_parent.add_argument("--token", default=None)
+    auth_parent.add_argument("--token-file", default=None)
+    auth_parent.add_argument("--pretty", action="store_true", help="Pretty-print JSON output")
+
+    poll_parent = argparse.ArgumentParser(add_help=False)
+    poll_parent.add_argument("--project", default=os.environ.get("ONEDEV_PROJECT"), required=False)
+    poll_parent.add_argument("--session", default=os.environ.get("ONEDEV_SESSION"), help="Match Agent-Session commit trailers")
+    poll_parent.add_argument("--pr", type=int, action="append", default=[], help="Match pull request id (repeatable)")
+    poll_parent.add_argument("--branch", action="append", default=[], help="Match pull request source branch (repeatable)")
+    poll_parent.add_argument("--commit", action="append", default=[], help="Match commit hash or prefix (repeatable)")
+    poll_parent.add_argument("--issue", type=int, action="append", default=[], help="Match issue id (repeatable)")
+    poll_parent.add_argument("--mention", action="append", default=[], help="Also match @handle mentions (repeatable)")
+    poll_parent.add_argument("--all", action="store_true", help="Emit comments from all items in the project")
+    poll_parent.add_argument("--include-self", action="store_true", help="Do not filter out the token owner's own comments")
+    poll_parent.add_argument("--kinds", default="code,pr,issue", help="Comma-separated subset of: code,pr,issue")
+    poll_parent.add_argument("--state", type=Path, default=None, help="Path to cursor state JSON file")
+    poll_parent.add_argument("--interval", type=float, default=2.0, help="Seconds between polls in wait mode")
+    poll_parent.add_argument("--timeout", type=float, default=0.0, help="Max seconds to wait (0 = no timeout)")
+
+    parser = argparse.ArgumentParser(description="Poll OneDev touch cursors and post review updates.")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    subparsers.add_parser("init", parents=[auth_parent, poll_parent], help="Initialize cursors without emitting events")
+    subparsers.add_parser("poll", parents=[auth_parent, poll_parent], help="Poll once for new matching events")
+    subparsers.add_parser("wait", parents=[auth_parent, poll_parent], help="Poll repeatedly until a matching event arrives")
+
+    reply_parser = subparsers.add_parser("reply", parents=[auth_parent], help="Reply to a code comment")
+    reply_parser.add_argument("comment_id", type=int, help="Code comment id")
+    _add_body_args(reply_parser, required=True, help_label="Reply")
+
+    resolve_parser = subparsers.add_parser("resolve", parents=[auth_parent], help="Resolve a code comment")
+    resolve_parser.add_argument("comment_id", type=int, help="Code comment id")
+    _add_body_args(resolve_parser, required=False, help_label="Note")
+
+    unresolve_parser = subparsers.add_parser("unresolve", parents=[auth_parent], help="Unresolve a code comment")
+    unresolve_parser.add_argument("comment_id", type=int, help="Code comment id")
+    _add_body_args(unresolve_parser, required=False, help_label="Note")
+
+    pr_reply_parser = subparsers.add_parser("pr-reply", parents=[auth_parent], help="Post a pull request comment")
+    pr_reply_parser.add_argument("pr_id", type=int, help="Pull request id")
+    _add_body_args(pr_reply_parser, required=True, help_label="Comment")
+
+    pr_desc_parser = subparsers.add_parser(
+        "pr-description", parents=[auth_parent], help="Update a pull request description"
+    )
+    pr_desc_parser.add_argument("pr_id", type=int, help="Pull request id")
+    _add_body_args(pr_desc_parser, required=True, help_label="Description")
+
     return parser
+
+
+def emit_json(payload: Any, pretty: bool) -> None:
+    if pretty:
+        print(json.dumps(payload, indent=2))
+    else:
+        print(json.dumps(payload))
 
 
 def emit_events(events: list[dict[str, Any]], pretty: bool) -> None:
@@ -474,6 +591,30 @@ def emit_events(events: list[dict[str, Any]], pretty: bool) -> None:
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
+    token = load_token(args)
+    client = OneDevClient(args.url, token)
+
+    if args.command == "reply":
+        body = read_body(args, required=True, allow_blank=False)
+        emit_json(reply_code_comment(client, args.comment_id, body), args.pretty)
+        return 0
+    if args.command == "resolve":
+        note = read_body(args, required=False, allow_blank=False)
+        emit_json(set_code_comment_resolved(client, args.comment_id, True, note), args.pretty)
+        return 0
+    if args.command == "unresolve":
+        note = read_body(args, required=False, allow_blank=False)
+        emit_json(set_code_comment_resolved(client, args.comment_id, False, note), args.pretty)
+        return 0
+    if args.command == "pr-reply":
+        body = read_body(args, required=True, allow_blank=False)
+        emit_json(reply_pull_request(client, args.pr_id, body), args.pretty)
+        return 0
+    if args.command == "pr-description":
+        body = read_body(args, required=True, allow_blank=True)
+        emit_json(update_pull_request_description(client, args.pr_id, body), args.pretty)
+        return 0
+
     if not args.project:
         parser.error("--project (or ONEDEV_PROJECT) is required")
     if args.command != "init" and not (
@@ -481,8 +622,6 @@ def main() -> int:
     ):
         parser.error("Specify at least one selector (--session, --pr, --branch, --commit, --issue, --mention) or --all")
 
-    token = load_token(args)
-    client = OneDevClient(args.url, token)
     project_id = resolve_project_id(client, args.project)
     state_path = (args.state or default_state_path(project_id, args)).expanduser()
     state = load_state(state_path)
