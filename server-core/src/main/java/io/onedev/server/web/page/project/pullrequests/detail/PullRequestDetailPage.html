@@ -137,6 +137,27 @@
 						<div wicket:id="mergeableByCodeWriters" class="mergeable-by-code-writers text-info">
 							<wicket:svg href="info-circle" class="icon"></wicket:svg> <wicket:t>Pull request can only be merged by users with code write permission</wicket:t>
 						</div>
+						<div wicket:id="commitConnections" class="commit-connections">
+							<div class="group d-flex align-items-baseline">
+								<div wicket:id="commitsLabel" class="label text-muted flex-shrink-0"></div>
+								<ul class="list-unstyled mb-0 flex-grow-1">
+									<li wicket:id="commits" class="d-flex align-items-baseline">
+										<wicket:svg href="commit" class="icon text-gray"></wicket:svg>
+										<a wicket:id="link" class="d-flex align-items-baseline"><span wicket:id="hash" class="ref hash"></span><span wicket:id="subject" class="subject"></span></a>
+									</li>
+									<li wicket:id="showAllCommits"><a wicket:id="link" class="link-primary"><span wicket:id="label"></span></a></li>
+								</ul>
+							</div>
+							<div wicket:id="mergeCommit" class="group d-flex align-items-baseline">
+								<div class="label text-muted flex-shrink-0"><wicket:t>Merge commit</wicket:t></div>
+								<ul class="list-unstyled mb-0 flex-grow-1">
+									<li wicket:id="commits" class="d-flex align-items-baseline">
+										<wicket:svg href="commit" class="icon text-gray"></wicket:svg>
+										<a wicket:id="link" class="d-flex align-items-baseline"><span wicket:id="hash" class="ref hash"></span><span wicket:id="subject" class="subject"></span></a>
+									</li>
+								</ul>
+							</div>
+						</div>
 						<div wicket:id="contributions" class="contribution">
 							<div wicket:id="head" class="head font-weight-bold mb-2 "></div>
 							<div wicket:id="body" class="body"></div>

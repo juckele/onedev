@@ -912,26 +912,9 @@ public class DefaultCommitInfoService extends AbstractEnvironmentService
 					descendants.addAll(ancestors);
 					stack.addAll(ancestors);
 					while (!stack.isEmpty()) {
-						ObjectId current = stack.pop();
-						byte[] valueBytes = readBytes(store, txn, new CommitByteIterable(current));
-						if (valueBytes != null) {
-							if (valueBytes.length % 20 == 0) {
-								for (int i = 0; i < valueBytes.length / 20; i++) {
-									ObjectId child = ObjectId.fromRaw(valueBytes, i * 20);
-									if (!descendants.contains(child)) {
-										descendants.add(child);
-										stack.push(child);
-									}
-								}
-							} else {
-								for (int i = 0; i < (valueBytes.length - 1) / 20; i++) {
-									ObjectId child = ObjectId.fromRaw(valueBytes, i * 20 + 1);
-									if (!descendants.contains(child)) {
-										descendants.add(child);
-										stack.push(child);
-									}
-								}
-							}
+						for (ObjectId child : readChildren(store, txn, stack.pop())) {
+							if (descendants.add(child))
+								stack.push(child);
 						}
 					}
 
@@ -940,6 +923,35 @@ public class DefaultCommitInfoService extends AbstractEnvironmentService
 			}
 
 		});
+	}
+
+	@Override
+	public Collection<ObjectId> getChildren(Long projectId, ObjectId commitId) {
+		return projectService.runOnActiveServer(projectId, new ClusterTask<>() {
+
+			@Serial
+			private static final long serialVersionUID = 1L;
+
+			@Override
+			public Collection<ObjectId> call() {
+				Environment env = getEnv(projectId.toString());
+				Store store = getStore(env, COMMITS_STORE);
+				return env.computeInReadonlyTransaction(txn -> readChildren(store, txn, commitId));
+			}
+
+		});
+	}
+
+	/** A commit's value is a flag byte, present once the commit itself is collected, then its children's ids. */
+	private List<ObjectId> readChildren(Store store, Transaction txn, ObjectId commitId) {
+		List<ObjectId> children = new ArrayList<>();
+		byte[] valueBytes = readBytes(store, txn, new CommitByteIterable(commitId));
+		if (valueBytes != null) {
+			int offset = valueBytes.length % 20;
+			for (int i = 0; i < valueBytes.length / 20; i++)
+				children.add(ObjectId.fromRaw(valueBytes, i * 20 + offset));
+		}
+		return children;
 	}
 
 	@Listen

@@ -138,6 +138,21 @@
 	border-top-color: var(--dark-mode-dark-gray);
 }
 
+.pull-request-detail>.card-body>.main>.primary>.summary>.commit-connections {
+	border-top: 1px dashed var(--light-gray);
+	padding-top: 1rem;
+	margin-top: 1rem;
+	font-size: 1rem !important;
+}
+.dark-mode .pull-request-detail>.card-body>.main>.primary>.summary>.commit-connections {
+	border-top-color: var(--dark-mode-dark-gray);
+}
+.pull-request-detail>.card-body>.main>.primary>.summary>.commit-connections .icon {
+	width: 16px;
+	height: 16px;
+	margin-right: 0.6rem;
+}
+
 ul>li>a.code-comments.new .icon,
 ul>li>a.code-comments.unresolved .icon {
 	width: 12px;

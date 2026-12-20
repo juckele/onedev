@@ -291,6 +291,37 @@ li.selectable.active a, a.selectable.active {
 	font-family: Consolas, "Liberation Mono", Menlo, Courier, monospace;
 }
 
+.commit-connections>.group+.group {
+	margin-top: 0.75rem;
+}
+.commit-connections>.group>.label {
+	width: 8.5rem;
+}
+.commit-connections>.group li {
+	line-height: 1.4;
+	padding: 0.3rem 0;
+}
+.commit-connections>.group li>.icon {
+	align-self: flex-start;
+	flex-shrink: 0;
+	width: 16px;
+	height: 16px;
+	margin-top: 0.2rem;
+	margin-right: 0.6rem;
+}
+.commit-connections>.group li .ref {
+	flex-shrink: 0;
+	width: 6rem;
+}
+.commit-connections>.group li .subject {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.commit-connections>.group li>.btn,
+.commit-connections>.group li>.badge {
+	align-self: flex-start;
+}
+
 .dropdown-toggle .dropdown-caret {
 	margin-left: 0.2rem;
 }
