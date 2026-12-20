@@ -37,6 +37,13 @@ public interface CommitInfoService {
 	 * 			descendant commits
 	 */
 	Collection<ObjectId> getDescendants(Long projectId, Collection<ObjectId> ancestors);
+
+	/**
+	 * Get child commits of specified commit, from the index that a background job updates after
+	 * each branch or tag update. A child is missing until that job has indexed it, and the result
+	 * may include commits no longer existing in the repository
+	 */
+	Collection<ObjectId> getChildren(Long projectId, ObjectId commitId);
 	
 	void cloneInfo(Long sourceProjectId, Long targetProjectId);
 		

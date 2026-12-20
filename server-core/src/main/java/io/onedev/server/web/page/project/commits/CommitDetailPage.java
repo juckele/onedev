@@ -11,6 +11,7 @@ import java.io.Serializable;
 import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -80,10 +81,15 @@ import io.onedev.server.model.Project;
 import io.onedev.server.model.PullRequest;
 import io.onedev.server.model.support.CompareContext;
 import io.onedev.server.model.support.code.BranchProtection;
+import io.onedev.server.model.support.pullrequest.MergePreview;
+import io.onedev.server.persistence.dao.Order;
+import io.onedev.server.persistence.dao.Restrictions;
 import io.onedev.server.security.SecurityUtils;
 import io.onedev.server.service.BuildService;
 import io.onedev.server.service.CodeCommentService;
+import io.onedev.server.service.PullRequestService;
 import io.onedev.server.util.diff.WhitespaceOption;
+import io.onedev.server.web.WebConstants;
 import io.onedev.server.web.asset.emoji.Emojis;
 import io.onedev.server.web.component.AjaxLazyLoadPanel;
 import io.onedev.server.web.component.beaneditmodal.BeanEditModalPanel;
@@ -101,14 +107,17 @@ import io.onedev.server.web.component.menu.MenuItem;
 import io.onedev.server.web.component.menu.MenuLink;
 import io.onedev.server.web.component.modal.ModalLink;
 import io.onedev.server.web.component.modal.ModalPanel;
+import io.onedev.server.web.component.pullrequest.RequestStatusBadge;
 import io.onedev.server.web.component.svg.SpriteImage;
 import io.onedev.server.web.component.user.contributoravatars.ContributorAvatars;
 import io.onedev.server.web.page.project.ProjectPage;
 import io.onedev.server.web.page.project.blob.ProjectBlobPage;
 import io.onedev.server.web.page.project.overview.ProjectOverviewPage;
+import io.onedev.server.web.page.project.pullrequests.detail.activities.PullRequestActivitiesPage;
 import io.onedev.server.web.util.DiffPlanarRange;
 import io.onedev.server.web.util.editbean.CommitMessageBean;
 import io.onedev.server.xodus.CommitInfoService;
+import io.onedev.server.xodus.PullRequestInfoService;
 
 public class CommitDetailPage extends ProjectPage implements RevisionAnnotationSupport, JobAuthorizationContextAware {
 
@@ -138,10 +147,21 @@ public class CommitDetailPage extends ProjectPage implements RevisionAnnotationS
 
 	@Inject
 	private BuildService buildService;
+
+	@Inject
+	private CommitInfoService commitInfoService;
+
+	@Inject
+	private PullRequestService pullRequestService;
+
+	@Inject
+	private PullRequestInfoService pullRequestInfoService;
 	
 	private ObjectId resolvedRevision;
 	
 	private ObjectId resolvedCompareWith;
+
+	private boolean showAllChildren;
 
 	private List<String> operateBranches;
 
@@ -170,6 +190,41 @@ public class CommitDetailPage extends ProjectPage implements RevisionAnnotationS
 				}
 
 			};
+
+	private final IModel<List<RevCommit>> childrenModel = new LoadableDetachableModel<>() {
+
+		@Override
+		protected List<RevCommit> load() {
+			return commitInfoService.getChildren(getProject().getId(), resolvedRevision).stream()
+					.map(it -> getProject().getRevCommit(it, false))
+					.filter(Objects::nonNull)
+					.sorted(Comparator.comparing(RevCommit::getCommitTime).thenComparing(RevCommit::name))
+					.collect(toList());
+		}
+
+	};
+
+	/** Pull requests containing this commit, and those this commit merged, in the order they were opened. */
+	private final IModel<List<PullRequest>> pullRequestsModel = new LoadableDetachableModel<>() {
+
+		@Override
+		protected List<PullRequest> load() {
+			var mergedByCommit = Restrictions.and(
+					Restrictions.eq(PullRequest.PROP_STATUS, PullRequest.Status.MERGED),
+					Restrictions.eq(PullRequest.PROP_MERGE_PREVIEW + "." + MergePreview.PROP_MERGED_COMMIT_HASH,
+							resolvedRevision.name()));
+			var containingIds = pullRequestInfoService.getPullRequestIds(getProject(), resolvedRevision);
+			var criteria = pullRequestService.newCriteria();
+			criteria.add(Restrictions.eq(PullRequest.PROP_TARGET_PROJECT, getProject()));
+			if (containingIds.isEmpty())
+				criteria.add(mergedByCommit);
+			else
+				criteria.add(Restrictions.or(Restrictions.in(PullRequest.PROP_ID, containingIds), mergedByCommit));
+			criteria.addOrder(Order.asc(PullRequest.PROP_NUMBER));
+			return pullRequestService.query(criteria);
+		}
+
+	};
 
 	private WebMarkupContainer refsContainer;
 	
@@ -219,7 +274,7 @@ public class CommitDetailPage extends ProjectPage implements RevisionAnnotationS
 	private List<RevCommit> getParents() {
 		List<RevCommit> parents = new ArrayList<>();
 		for (RevCommit parent: getCommit().getParents())
-			parents.add(parent);
+			parents.add(getProject().getRevCommit(parent, true));
 		return parents;
 	}
 	
@@ -480,7 +535,7 @@ public class CommitDetailPage extends ProjectPage implements RevisionAnnotationS
 		add(new Label("hash", GitUtils.abbreviateSHA(getCommit().name())));
 		add(new CopyToClipboardLink("copyHash", Model.of(getCommit().name())));
 		
-		newParentsContainer(null);
+		newConnectionsContainer(null);
 
 		add(new ListView<Job>("jobs", new LoadableDetachableModel<>() {
 
@@ -543,84 +598,144 @@ public class CommitDetailPage extends ProjectPage implements RevisionAnnotationS
 		newRevisionDiff(null);
 	}
 	
-	private void newParentsContainer(@Nullable AjaxRequestTarget target) {
-		WebMarkupContainer parents;
-		if (getParents().size() == 0) {
-			parents = new WebMarkupContainer("parents");
-		} else if (getParents().size() == 1) {
-			parents = new Fragment("parents", "singleParentFrag", this);
-			RevCommit parent = getParents().get(0);
-			State newState = new State();
-			newState.revision = parent.name();
-			newState.blame = state.blame;
-			newState.whitespaceOption = state.whitespaceOption;
-			newState.pathFilter = state.pathFilter;
-			Link<Void> link = new ViewStateAwarePageLink<Void>("parent", CommitDetailPage.class, 
-					paramsOf(projectModel.getObject(), newState));
-			link.add(new Label("label", GitUtils.abbreviateSHA(parent.name())));
-			parents.add(link);
-			parents.add(new WebMarkupContainer("parents").setVisible(false));
-		} else {
-			parents = new Fragment("parents", "multiParentsFrag", this);
-			parents.add(new WebMarkupContainer("parent").setVisible(false));
-			parents.add(new Label("count", getParents().size() + " parents"));
-			parents.add(new ListView<>("parents", new LoadableDetachableModel<List<RevCommit>>() {
+	private void newConnectionsContainer(@Nullable AjaxRequestTarget target) {
+		var connections = new WebMarkupContainer("connections");
 
-				@Override
-				protected List<RevCommit> load() {
-					return getParents();
-				}
+		int parentCount = getParents().size();
+		var parents = new WebMarkupContainer("parents");
+		parents.add(new Label("label", parentCount == 1
+				? _T("1 parent") : MessageFormat.format(_T("{0} parents"), parentCount)));
+		parents.add(new ListView<>("commits", new LoadableDetachableModel<List<RevCommit>>() {
 
-			}) {
+			@Override
+			protected List<RevCommit> load() {
+				return getParents();
+			}
 
-				@Override
-				protected void populateItem(ListItem<RevCommit> item) {
-					RevCommit parent = item.getModelObject();
+		}) {
 
-					State newState = new State();
-					newState.revision = parent.name();
-					newState.blame = state.blame;
-					newState.whitespaceOption = state.whitespaceOption;
-					newState.pathFilter = state.pathFilter;
+			@Override
+			protected void populateItem(ListItem<RevCommit> item) {
+				item.add(newCommitLink("link", item.getModelObject()));
+				item.add(new AjaxLink<Void>("diff") {
 
-					Link<Void> link = new ViewStateAwarePageLink<Void>("link", CommitDetailPage.class,
-							paramsOf(projectModel.getObject(), newState));
-					link.add(new Label("label", GitUtils.abbreviateSHA(parent.name())));
-					item.add(link);
+					@Override
+					public void onClick(AjaxRequestTarget target) {
+						if (state.mark != null && state.mark.isLeftSide() && !item.getModelObject().equals(getCompareWith()))
+							state.mark = null;
+						state.compareWith = item.getModelObject().name();
+						resolvedCompareWith = item.getModelObject().copy();
 
-					item.add(new AjaxLink<Void>("diff") {
+						newConnectionsContainer(target);
+						newRevisionDiff(target);
+						pushState(target);
+					}
 
-						@Override
-						public void onClick(AjaxRequestTarget target) {
-							if (state.mark != null && state.mark.isLeftSide() && !item.getModelObject().equals(getCompareWith()))
-								state.mark = null;
-							state.compareWith = item.getModelObject().name();
-							resolvedCompareWith = item.getModelObject().copy();
+					@Override
+					protected void onInitialize() {
+						super.onInitialize();
+						add(AttributeAppender.append("class",
+								item.getModelObject().equals(getCompareWith()) ? "btn-light-primary" : "btn-light"));
+					}
 
-							target.add(parents);
-							newRevisionDiff(target);
-							pushState(target);
-						}
+				}.setVisible(parentCount > 1));
+			}
 
-						@Override
-						protected void onInitialize() {
-							super.onInitialize();
-							if (item.getModelObject().equals(getCompareWith()))
-								add(AttributeAppender.append("class", "active"));
-						}
+		});
+		parents.setVisible(parentCount != 0);
+		connections.add(parents);
 
-					});
-				}
+		int childCount = childrenModel.getObject().size();
+		var children = new WebMarkupContainer("children");
+		children.add(new Label("label", childCount == 1
+				? _T("1 child") : MessageFormat.format(_T("{0} children"), childCount)));
+		children.add(new ListView<>("commits", new LoadableDetachableModel<List<RevCommit>>() {
 
-			});
-		}		
-		parents.setOutputMarkupId(true);
+			@Override
+			protected List<RevCommit> load() {
+				List<RevCommit> commits = childrenModel.getObject();
+				if (showAllChildren || commits.size() <= WebConstants.MAX_COLLAPSED_COMMITS)
+					return commits;
+				else
+					return commits.subList(0, WebConstants.MAX_COLLAPSED_COMMITS);
+			}
+
+		}) {
+
+			@Override
+			protected void populateItem(ListItem<RevCommit> item) {
+				item.add(newCommitLink("link", item.getModelObject()));
+			}
+
+		});
+		var showAll = new WebMarkupContainer("showAll");
+		var showAllLink = new AjaxLink<Void>("link") {
+
+			@Override
+			public void onClick(AjaxRequestTarget target) {
+				showAllChildren = true;
+				newConnectionsContainer(target);
+			}
+
+		};
+		showAllLink.add(new Label("label", MessageFormat.format(_T("Show all {0} children"), childCount)));
+		showAll.add(showAllLink);
+		showAll.setVisible(!showAllChildren && childCount > WebConstants.MAX_COLLAPSED_COMMITS);
+		children.add(showAll);
+		children.setVisible(childCount != 0);
+		connections.add(children);
+
+		int requestCount = pullRequestsModel.getObject().size();
+		var pullRequests = new WebMarkupContainer("pullRequests");
+		pullRequests.add(new Label("label", requestCount == 1
+				? _T("1 pull request") : MessageFormat.format(_T("{0} pull requests"), requestCount)));
+		pullRequests.add(new ListView<>("requests", pullRequestsModel) {
+
+			@Override
+			protected void populateItem(ListItem<PullRequest> item) {
+				PullRequest request = item.getModelObject();
+				var link = new ViewStateAwarePageLink<Void>("link", PullRequestActivitiesPage.class,
+						PullRequestActivitiesPage.paramsOf(request));
+				link.add(new Label("number", "#" + request.getNumber()));
+				link.add(new Label("title", request.getTitle()));
+				item.add(link);
+				item.add(new RequestStatusBadge("status", item.getModel()));
+				item.add(new WebMarkupContainer("mergeCommit").setVisible(isMergeCommitOf(request)));
+			}
+
+		});
+		pullRequests.setVisible(requestCount != 0);
+		connections.add(pullRequests);
+
+		connections.setVisible(parentCount != 0 || childCount != 0 || requestCount != 0);
+		connections.setOutputMarkupPlaceholderTag(true);
 		if (target != null) {
-			replace(parents);
-			target.add(parents);
+			replace(connections);
+			target.add(connections);
 		} else {
-			add(parents);
+			add(connections);
 		}
+	}
+
+	private Link<Void> newCommitLink(String componentId, RevCommit commit) {
+		State newState = new State();
+		newState.revision = commit.name();
+		newState.blame = state.blame;
+		newState.whitespaceOption = state.whitespaceOption;
+		newState.pathFilter = state.pathFilter;
+		Link<Void> link = new ViewStateAwarePageLink<Void>(componentId, CommitDetailPage.class,
+				paramsOf(projectModel.getObject(), newState));
+		link.add(new Label("hash", GitUtils.abbreviateSHA(commit.name())));
+		link.add(new Label("subject", commit.getShortMessage()));
+		return link;
+	}
+
+	/** Whether merging the pull request created this commit, as opposed to fast-forwarding to its head. */
+	private boolean isMergeCommitOf(PullRequest request) {
+		var preview = request.getMergePreview();
+		return request.isMerged() && preview != null
+				&& resolvedRevision.name().equals(preview.getMergeCommitHash())
+				&& !resolvedRevision.name().equals(preview.getHeadCommitHash());
 	}
 	
 	private ObjectId getCompareWith() {
@@ -653,7 +768,7 @@ public class CommitDetailPage extends ProjectPage implements RevisionAnnotationS
 			public void setObject(Boolean blame) {
 				state.blame = blame;
 				var target = RequestCycle.get().find(AjaxRequestTarget.class).orElseThrow();
-				newParentsContainer(target);
+				newConnectionsContainer(target);
 				pushState(target);
 			}
 
@@ -700,7 +815,7 @@ public class CommitDetailPage extends ProjectPage implements RevisionAnnotationS
 			public void setObject(WhitespaceOption object) {
 				state.whitespaceOption = object;
 				AjaxRequestTarget target = RequestCycle.get().find(AjaxRequestTarget.class).orElse(null);
-				newParentsContainer(target);
+				newConnectionsContainer(target);
 				pushState(target);
 			}
 
@@ -823,7 +938,7 @@ public class CommitDetailPage extends ProjectPage implements RevisionAnnotationS
 		if (compareWithChanged)
 			resolvedCompareWith = state.compareWith != null ? getProject().getRevCommit(state.compareWith, true).copy() : null;
 		if (compareWithChanged || previousState.blame != state.blame)
-			newParentsContainer(target);
+			newConnectionsContainer(target);
 		newRevisionDiff(target);
 	}
 	
@@ -859,7 +974,7 @@ public class CommitDetailPage extends ProjectPage implements RevisionAnnotationS
 	}
 
 	private Collection<ObjectId> getDescendants() {
-		Collection<ObjectId> descendants = OneDev.getInstance(CommitInfoService.class)
+		Collection<ObjectId> descendants = commitInfoService
 				.getDescendants(getProject().getId(), Sets.newHashSet(getCommit().getId()));
 		descendants.add(getCommit().getId());
 		return descendants;
@@ -899,6 +1014,8 @@ public class CommitDetailPage extends ProjectPage implements RevisionAnnotationS
 	protected void onDetach() {
 		refsModel.detach();
 		commentsModel.detach();
+		childrenModel.detach();
+		pullRequestsModel.detach();
 		super.onDetach();
 	}
 

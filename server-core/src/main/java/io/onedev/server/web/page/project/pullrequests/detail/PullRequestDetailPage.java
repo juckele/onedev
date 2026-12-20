@@ -58,6 +58,7 @@ import org.apache.wicket.request.cycle.RequestCycle;
 import org.apache.wicket.request.flow.RedirectToUrlException;
 import org.apache.wicket.request.mapper.parameter.PageParameters;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.revwalk.RevCommit;
 import org.jetbrains.annotations.Nullable;
 
 import com.google.common.collect.Sets;
@@ -111,6 +112,7 @@ import io.onedev.server.util.DateUtils;
 import io.onedev.server.util.ProjectAndRevision;
 import io.onedev.server.util.ProjectScope;
 import io.onedev.server.util.ProjectScopedBranch;
+import io.onedev.server.web.WebConstants;
 import io.onedev.server.web.WebSession;
 import io.onedev.server.web.ajaxlistener.ConfirmClickListener;
 import io.onedev.server.web.asset.emoji.Emojis;
@@ -251,6 +253,8 @@ public abstract class PullRequestDetailPage extends ProjectPage implements PullR
 	};
 
 	private boolean isEditingTitle;
+
+	private boolean showAllCommits;
 
 	private String title;
 
@@ -906,6 +910,7 @@ public abstract class PullRequestDetailPage extends ProjectPage implements PullR
 
 		});
 
+		summaryContainer.add(newCommitConnections());
 		summaryContainer.add(newSummaryContributions());
 
 		add(newOperationsContainer());
@@ -2006,6 +2011,121 @@ public abstract class PullRequestDetailPage extends ProjectPage implements PullR
 		return descriptionContainer;
 	}
 	
+	private WebMarkupContainer newCommitConnections() {
+		var connections = new WebMarkupContainer("commitConnections");
+		connections.setOutputMarkupId(true);
+
+		connections.add(new Label("commitsLabel", new LoadableDetachableModel<String>() {
+
+			@Override
+			protected String load() {
+				int count = getPullRequest().getCommits().size();
+				return count == 1 ? _T("1 commit") : MessageFormat.format(_T("{0} commits"), count);
+			}
+
+		}));
+		connections.add(new ListView<>("commits", new LoadableDetachableModel<List<RevCommit>>() {
+
+			@Override
+			protected List<RevCommit> load() {
+				List<RevCommit> commits = getPullRequest().getCommits();
+				if (showAllCommits || commits.size() <= WebConstants.MAX_COLLAPSED_COMMITS)
+					return commits;
+				else
+					return commits.subList(0, WebConstants.MAX_COLLAPSED_COMMITS);
+			}
+
+		}) {
+
+			@Override
+			protected void populateItem(ListItem<RevCommit> item) {
+				item.add(newCommitLink("link", item.getModelObject()));
+			}
+
+		});
+
+		var showAll = new WebMarkupContainer("showAllCommits") {
+
+			@Override
+			protected void onConfigure() {
+				super.onConfigure();
+				setVisible(!showAllCommits
+						&& getPullRequest().getCommits().size() > WebConstants.MAX_COLLAPSED_COMMITS);
+			}
+
+		};
+		var showAllLink = new AjaxLink<Void>("link") {
+
+			@Override
+			public void onClick(AjaxRequestTarget target) {
+				showAllCommits = true;
+				target.add(connections);
+			}
+
+		};
+		showAllLink.add(new Label("label", new LoadableDetachableModel<String>() {
+
+			@Override
+			protected String load() {
+				return MessageFormat.format(_T("Show all {0} commits"), getPullRequest().getCommits().size());
+			}
+
+		}));
+		showAll.add(showAllLink);
+		connections.add(showAll);
+
+		IModel<List<RevCommit>> mergeCommitModel = new LoadableDetachableModel<>() {
+
+			@Override
+			protected List<RevCommit> load() {
+				var mergeCommit = getMergeCommit();
+				return mergeCommit != null ? List.of(mergeCommit) : List.of();
+			}
+
+		};
+		var mergeCommit = new WebMarkupContainer("mergeCommit") {
+
+			@Override
+			protected void onConfigure() {
+				super.onConfigure();
+				setVisible(!mergeCommitModel.getObject().isEmpty());
+			}
+
+		};
+		mergeCommit.add(new ListView<>("commits", mergeCommitModel) {
+
+			@Override
+			protected void populateItem(ListItem<RevCommit> item) {
+				item.add(newCommitLink("link", item.getModelObject()));
+			}
+
+		});
+		connections.add(mergeCommit);
+
+		return connections;
+	}
+
+	private Link<Void> newCommitLink(String componentId, RevCommit commit) {
+		Link<Void> link = new ViewStateAwarePageLink<Void>(componentId, CommitDetailPage.class,
+				CommitDetailPage.paramsOf(getProject(), commit.name()));
+		link.add(new Label("hash", GitUtils.abbreviateSHA(commit.name())));
+		link.add(new Label("subject", commit.getShortMessage()));
+		return link;
+	}
+
+	/** The commit that merging created on the target branch, if it still exists. */
+	@Nullable
+	private RevCommit getMergeCommit() {
+		var request = getPullRequest();
+		var outcome = getMergeOutcome(request);
+		if (outcome == null || outcome == MergeOutcome.FAST_FORWARDED || outcome == MergeOutcome.MERGED_OUTSIDE)
+			return null;
+		var mergeCommitHash = request.getMergePreview().getMergeCommitHash();
+		if (mergeCommitHash == null)
+			return null;
+		return getProject().getRevCommit(ObjectId.fromString(mergeCommitHash), false);
+	}
+
 	private WebMarkupContainer newSummaryContributions() {
 		return new ListView<PullRequestSummaryPart>("contributions",
 				new LoadableDetachableModel<List<PullRequestSummaryPart>>() {
